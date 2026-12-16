@@ -1,0 +1,2258 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PocketCheck — Mobile Chess Review for Chess.com</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #0d1117;
+      color: #f0f6fc;
+      overflow-x: hidden;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      aspect-ratio: 1 / 1;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .sq-light { background-color: #e9edcc; }
+    .sq-dark { background-color: #779954; }
+    .sq-selected { background-color: rgba(246, 246, 105, 0.78) !important; }
+    .sq-last-light { background-color: #f6f682; }
+    .sq-last-dark { background-color: #baca2b; }
+    .sq-check {
+      background: radial-gradient(circle, rgba(239, 68, 68, 0.95) 0%, rgba(220, 38, 38, 0.7) 55%, rgba(220, 38, 38, 0) 75%);
+    }
+    .piece-svg {
+      width: 86%;
+      height: 86%;
+      pointer-events: none;
+      filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
+      transition: transform 0.12s ease;
+    }
+    .legal-dot {
+      width: 28%;
+      height: 28%;
+      border-radius: 9999px;
+      background-color: rgba(15, 23, 42, 0.28);
+      pointer-events: none;
+    }
+    .legal-ring {
+      width: 86%;
+      height: 86%;
+      border-radius: 9999px;
+      border: 3.5px solid rgba(15, 23, 42, 0.28);
+      pointer-events: none;
+    }
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+    .analyzing-pulse { animation: pulseSoft 1.2s ease-in-out infinite; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#0d1117] text-slate-100 flex justify-center">
+
+  <!-- Mobile App Shell -->
+  <div id="appShell" class="w-full max-w-md min-h-screen bg-[#12171e] border-x border-slate-800/70 flex flex-col relative shadow-2xl">
+
+    <!-- Top App Header -->
+    <header class="px-3.5 py-2.5 bg-[#161c24] border-b border-slate-800/80 flex items-center justify-between sticky top-0 z-30">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+          <i data-lucide="crown" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold tracking-tight text-white leading-none">PocketCheck</h1>
+          <p class="text-[10px] text-slate-400 mt-0.5">Chess.com PubAPI Review</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="btnQuickImport" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
+          <span>Load Game</span>
+        </button>
+        <button id="btnSoundToggle" title="Toggle Sound" class="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition">
+          <i id="iconSound" data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Analysis Progress Banner -->
+    <div id="analysisBanner" class="hidden px-3.5 py-2 bg-emerald-950/60 border-b border-emerald-700/40 flex items-center gap-3">
+      <div class="w-4 h-4 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0"></div>
+      <div class="flex-1 min-w-0">
+        <div class="flex justify-between text-[11px] font-medium text-emerald-300 mb-1">
+          <span id="analysisStatusText">Analyzing moves...</span>
+          <span id="analysisPctText" class="font-mono">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="analysisProgressBar" class="h-full bg-emerald-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 overflow-y-auto pb-20">
+
+      <!-- VIEW 1: REVIEW -->
+      <section id="viewReview" class="flex flex-col">
+
+        <!-- Top Player Bar -->
+        <div id="topPlayerBar" class="px-3 py-2 flex items-center justify-between bg-[#151b22]">
+          <div class="flex items-center gap-2 min-w-0">
+            <div id="topAvatar" class="w-7 h-7 rounded-md bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold text-slate-300 shrink-0">B</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span id="topName" class="text-xs font-semibold text-white truncate">BlackPlayer</span>
+                <span id="topRating" class="text-[11px] font-mono text-slate-400">(1500)</span>
+              </div>
+              <div id="topCaptured" class="text-[11px] text-slate-400 h-4 flex items-center gap-1"></div>
+            </div>
+          </div>
+          <div id="topAccuracyPill" class="px-2 py-0.5 rounded bg-slate-800/90 border border-slate-700/70 text-[11px] font-mono font-semibold text-slate-300">
+            --%
+          </div>
+        </div>
+
+        <!-- Eval Bar + Chessboard -->
+        <div class="px-2 flex items-stretch gap-1.5">
+          <!-- Vertical Eval Bar -->
+          <div class="w-4 rounded-md overflow-hidden bg-slate-800 border border-slate-700/80 flex flex-col relative shrink-0" title="Position Evaluation">
+            <div id="evalBarBlack" class="w-full bg-[#262b33] transition-all duration-300" style="height: 50%"></div>
+            <div id="evalBarWhite" class="w-full bg-[#f1f5f9] flex-1 transition-all duration-300"></div>
+            <span id="evalBarScore" class="absolute inset-x-0 top-1 text-[8px] font-mono font-bold text-center text-slate-300 mix-blend-difference pointer-events-none">0.0</span>
+          </div>
+
+          <!-- Board Wrapper -->
+          <div class="flex-1 rounded-lg overflow-hidden shadow-lg border border-slate-700/70 bg-[#161c24] flex flex-col">
+            <!-- Live On-Board Move Notation Bar -->
+            <div id="boardMoveHud" class="hidden px-2.5 py-1 bg-slate-950/95 border-b border-slate-700/70 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                <span id="boardHudMove" class="text-xs font-bold tracking-tight text-white">1. e4</span>
+              </div>
+              <span id="boardHudClass" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold leading-none"></span>
+            </div>
+            <div class="relative w-full">
+              <div id="chessboard" class="board-grid w-full"></div>
+              <!-- SVG Arrow Overlay -->
+              <svg id="boardArrows" viewBox="0 0 800 800" class="absolute inset-0 w-full h-full pointer-events-none z-10"></svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Player Bar -->
+        <div id="bottomPlayerBar" class="px-3 py-2 flex items-center justify-between bg-[#151b22]">
+          <div class="flex items-center gap-2 min-w-0">
+            <div id="bottomAvatar" class="w-7 h-7 rounded-md bg-slate-100 border border-slate-300 flex items-center justify-center text-xs font-bold text-slate-900 shrink-0">W</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span id="bottomName" class="text-xs font-semibold text-white truncate">WhitePlayer</span>
+                <span id="bottomRating" class="text-[11px] font-mono text-slate-400">(1500)</span>
+              </div>
+              <div id="bottomCaptured" class="text-[11px] text-slate-400 h-4 flex items-center gap-1"></div>
+            </div>
+          </div>
+          <div id="bottomAccuracyPill" class="px-2 py-0.5 rounded bg-slate-800/90 border border-slate-700/70 text-[11px] font-mono font-semibold text-slate-300">
+            --%
+          </div>
+        </div>
+
+        <!-- Playback Controls (Close to Chessboard) -->
+        <div class="px-2.5 pb-2 pt-0.5 bg-[#151b22] grid grid-cols-5 gap-1.5">
+          <button id="btnFirst" class="py-2 rounded-lg bg-[#1c2531] hover:bg-slate-800 active:scale-95 border border-slate-700/70 flex items-center justify-center text-slate-200 transition" title="First Move">
+            <i data-lucide="chevrons-left" class="w-4 h-4"></i>
+          </button>
+          <button id="btnPrev" class="py-2 rounded-lg bg-[#1c2531] hover:bg-slate-800 active:scale-95 border border-slate-700/70 flex items-center justify-center text-slate-200 transition" title="Previous Move">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <button id="btnPlayPause" class="py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 flex items-center justify-center text-white font-semibold transition" title="Auto-Play">
+            <i id="iconPlayPause" data-lucide="play" class="w-4 h-4"></i>
+          </button>
+          <button id="btnNext" class="py-2 rounded-lg bg-[#1c2531] hover:bg-slate-800 active:scale-95 border border-slate-700/70 flex items-center justify-center text-slate-200 transition" title="Next Move">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+          <button id="btnLast" class="py-2 rounded-lg bg-[#1c2531] hover:bg-slate-800 active:scale-95 border border-slate-700/70 flex items-center justify-center text-slate-200 transition" title="Last Move">
+            <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Horizontal Move Strip -->
+        <div class="px-2.5 py-1.5 bg-[#0f141a] border-y border-slate-800/80 flex items-center gap-1.5">
+          <div id="moveStrip" class="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+            <!-- Populated by JS -->
+          </div>
+          <button id="btnToggleMoveGrid" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 shrink-0" title="Expand Move List">
+            <i data-lucide="list" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- Expandable Full Move Grid -->
+        <div id="fullMoveGridPanel" class="hidden px-3 py-2 bg-[#11161d] border-b border-slate-800 max-h-44 overflow-y-auto">
+          <div id="fullMoveGrid" class="grid grid-cols-2 gap-1 text-xs"></div>
+        </div>
+
+        <!-- Coach Review Card -->
+        <div class="p-3 space-y-2.5">
+          <div id="coachCard" class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3 shadow-sm">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <div id="coachBadgeIcon" class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-base font-extrabold text-emerald-400 shrink-0">
+                  ★
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span id="coachMoveTitle" class="text-sm font-bold text-white">Starting Position</span>
+                    <span id="coachClassLabel" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-700 text-slate-200">Ready</span>
+                  </div>
+                  <p id="coachOpeningName" class="text-[11px] text-slate-400 mt-0.5 truncate max-w-[230px]">Tap Next or select a move to review</p>
+                </div>
+              </div>
+              <div id="coachEvalPill" class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-700 font-mono text-xs font-bold text-slate-200 shrink-0">
+                0.00
+              </div>
+            </div>
+
+            <p id="coachExplanation" class="text-xs text-slate-300 leading-relaxed mt-2.5">
+              Step through the game to see move-by-move evaluations, best-move arrows, and tactical coaching. You can also tap any piece to explore "what-if" lines.
+            </p>
+
+            <!-- Interactive Coach Actions -->
+            <div class="mt-3 pt-2.5 border-t border-slate-700/60 flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5">
+                <button id="btnToggleBestArrow" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition">
+                  <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+                  <span id="bestArrowBtnText">Best Move</span>
+                </button>
+                <button id="btnRetryMove" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-xs font-medium text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                  <span>Retry</span>
+                </button>
+                <button id="btnBackToGame" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-xs font-medium text-sky-300 border border-sky-500/40 flex items-center gap-1.5 transition">
+                  <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                  <span>Back to Game</span>
+                </button>
+              </div>
+              <button id="btnFlipBoard" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 flex items-center gap-1 transition">
+                <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+                <span>Flip</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- VIEW 2: SUMMARY / GAME REPORT -->
+      <section id="viewSummary" class="hidden p-3.5 space-y-4">
+        <!-- Result Header -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5">
+          <div class="flex items-center justify-between">
+            <span id="sumResultBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Game Complete</span>
+            <span id="sumTimeControl" class="text-xs text-slate-400 font-mono">Rapid</span>
+          </div>
+          <h2 id="sumMatchup" class="text-sm font-bold text-white mt-2">White vs Black</h2>
+          <p id="sumOpening" class="text-xs text-slate-400 mt-0.5">Opening</p>
+
+          <!-- Accuracy Comparison -->
+          <div class="grid grid-cols-2 gap-3 mt-3.5">
+            <div class="rounded-lg bg-[#11161d] border border-slate-800 p-2.5 text-center">
+              <div class="text-[11px] text-slate-400 truncate" id="sumWhiteName">White</div>
+              <div class="text-2xl font-extrabold font-mono text-white mt-0.5" id="sumWhiteAcc">--%</div>
+              <div class="text-[10px] text-slate-500 uppercase tracking-wider">Accuracy</div>
+            </div>
+            <div class="rounded-lg bg-[#11161d] border border-slate-800 p-2.5 text-center">
+              <div class="text-[11px] text-slate-400 truncate" id="sumBlackName">Black</div>
+              <div class="text-2xl font-extrabold font-mono text-white mt-0.5" id="sumBlackAcc">--%</div>
+              <div class="text-[10px] text-slate-500 uppercase tracking-wider">Accuracy</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Evaluation Graph -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Evaluation Graph</h3>
+            <span class="text-[10px] text-slate-400">Tap graph to jump to move</span>
+          </div>
+          <div class="w-full h-32 bg-[#0f141a] rounded-lg border border-slate-800 overflow-hidden relative">
+            <svg id="evalGraphSvg" viewBox="0 0 360 120" preserveAspectRatio="none" class="w-full h-full cursor-pointer"></svg>
+          </div>
+        </div>
+
+        <!-- Move Classification Breakdown -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5">Move Quality Breakdown</h3>
+          <div id="breakdownTable" class="space-y-1.5 text-xs"></div>
+        </div>
+
+        <!-- Key Moments -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5">Key Turning Points</h3>
+          <div id="keyMomentsList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: CHESS.COM IMPORT & GAMES -->
+      <section id="viewImport" class="hidden p-3.5 space-y-4">
+
+        <!-- Chess.com Username Fetch -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="user-search" class="w-4 h-4 text-emerald-400"></i>
+              <span>Fetch Chess.com Games</span>
+            </h2>
+            <span class="text-[10px] text-slate-400">Public API</span>
+          </div>
+
+          <form id="chessComForm" class="flex gap-2">
+            <input id="usernameInput" type="text" placeholder="Enter Chess.com username (e.g. hikaru)" class="flex-1 px-3 py-2 rounded-lg bg-[#0f141a] border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+            <button type="submit" id="btnFetchUser" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0 transition">
+              Fetch
+            </button>
+          </form>
+
+          <!-- Quick Popular Players -->
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] text-slate-400">Try:</span>
+            <button type="button" class="quick-user-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-emerald-300 border border-slate-700" data-user="hikaru">hikaru</button>
+            <button type="button" class="quick-user-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-emerald-300 border border-slate-700" data-user="GothamChess">GothamChess</button>
+            <button type="button" class="quick-user-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-emerald-300 border border-slate-700" data-user="DanielNaroditsky">DanielNaroditsky</button>
+          </div>
+
+          <div id="fetchStatusMsg" class="hidden text-xs rounded-lg p-2.5"></div>
+          <div id="fetchedGamesList" class="space-y-2 max-h-72 overflow-y-auto"></div>
+        </div>
+
+        <!-- Sample Games -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5 space-y-2.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Featured Sample Games</h3>
+          <div id="sampleGamesList" class="space-y-2"></div>
+        </div>
+
+        <!-- Paste PGN -->
+        <div class="rounded-xl bg-[#18202a] border border-slate-700/70 p-3.5 space-y-2.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Paste PGN</h3>
+          <textarea id="pgnInput" rows="4" placeholder="Paste any Chess.com PGN here..." class="w-full p-2.5 rounded-lg bg-[#0f141a] border border-slate-700 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500"></textarea>
+          <div class="flex justify-between items-center">
+            <span id="pgnErrorMsg" class="text-xs text-rose-400"></span>
+            <button id="btnLoadPgn" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+              Review PGN
+            </button>
+          </div>
+        </div>
+
+        <!-- Disclaimer -->
+        <p class="text-[11px] text-slate-500 text-center px-2">
+          Independent mobile review tool compatible with the Chess.com Published-Data API. Not affiliated with or endorsed by Chess.com.
+        </p>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-[#161c24]/95 backdrop-blur border-t border-slate-800 grid grid-cols-3 z-30">
+      <button id="tabReview" class="py-2.5 flex flex-col items-center gap-1 text-emerald-400 border-t-2 border-emerald-400 transition">
+        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        <span class="text-[11px] font-semibold">Review</span>
+      </button>
+      <button id="tabSummary" class="py-2.5 flex flex-col items-center gap-1 text-slate-400 border-t-2 border-transparent hover:text-slate-200 transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+        <span class="text-[11px] font-semibold">Report</span>
+      </button>
+      <button id="tabImport" class="py-2.5 flex flex-col items-center gap-1 text-slate-400 border-t-2 border-transparent hover:text-slate-200 transition">
+        <i data-lucide="folder-search" class="w-4 h-4"></i>
+        <span class="text-[11px] font-semibold">Games</span>
+      </button>
+    </nav>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg bg-slate-800 border border-slate-600 text-xs font-medium text-white shadow-xl"></div>
+  </div>
+
+<script>
+(() => {
+
+  // ---------- SELF-CONTAINED CHESS RULES & PGN ENGINE ----------
+  class Chess {
+    constructor(fen) {
+      this.load(fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    }
+
+    load(fen) {
+      const parts = fen.trim().split(/\s+/);
+      const rows = parts[0].split('/');
+      this._board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (let r = 0; r < 8; r++) {
+        let c = 0;
+        for (const ch of rows[r]) {
+          if (ch >= '1' && ch <= '8') {
+            c += parseInt(ch, 10);
+          } else {
+            const color = ch === ch.toUpperCase() ? 'w' : 'b';
+            this._board[r][c] = { type: ch.toLowerCase(), color };
+            c++;
+          }
+        }
+      }
+      this._turn = parts[1] || 'w';
+      this._castling = parts[2] || '-';
+      this._ep = parts[3] || '-';
+      this._half = parseInt(parts[4] || '0', 10);
+      this._full = parseInt(parts[5] || '1', 10);
+      this._history = [];
+      this._headers = {};
+      this._posCounts = {};
+      this._recordPos();
+    }
+
+    _posKey() {
+      let b = '';
+      for (let r = 0; r < 8; r++) {
+        let empty = 0;
+        for (let c = 0; c < 8; c++) {
+          const pc = this._board[r][c];
+          if (!pc) empty++;
+          else {
+            if (empty) { b += empty; empty = 0; }
+            b += pc.color === 'w' ? pc.type.toUpperCase() : pc.type;
+          }
+        }
+        if (empty) b += empty;
+        if (r < 7) b += '/';
+      }
+      return `${b} ${this._turn} ${this._castling} ${this._ep}`;
+    }
+
+    _recordPos() {
+      const k = this._posKey();
+      this._posCounts[k] = (this._posCounts[k] || 0) + 1;
+    }
+
+    fen() {
+      return `${this._posKey()} ${this._half} ${this._full}`;
+    }
+
+    turn() { return this._turn; }
+    board() { return this._board.map(row => row.map(c => c ? { ...c } : null)); }
+    header() { return { ...this._headers }; }
+
+    _sqToRC(sq) {
+      return [8 - parseInt(sq[1], 10), sq.charCodeAt(0) - 97];
+    }
+    _rcToSq(r, c) {
+      return String.fromCharCode(97 + c) + (8 - r);
+    }
+
+    get(sq) {
+      const [r, c] = this._sqToRC(sq);
+      if (r < 0 || r > 7 || c < 0 || c > 7) return null;
+      const pc = this._board[r][c];
+      return pc ? { ...pc } : null;
+    }
+
+    _findKing(color) {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const pc = this._board[r][c];
+          if (pc && pc.type === 'k' && pc.color === color) return [r, c];
+        }
+      }
+      return null;
+    }
+
+    _isAttacked(r, c, byColor) {
+      // Pawns
+      const pawnDir = byColor === 'w' ? 1 : -1;
+      for (const dc of [-1, 1]) {
+        const pr = r + pawnDir, pc = c + dc;
+        if (pr >= 0 && pr < 8 && pc >= 0 && pc < 8) {
+          const p = this._board[pr][pc];
+          if (p && p.color === byColor && p.type === 'p') return true;
+        }
+      }
+      // Knights
+      const kD = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+      for (const [dr, dc] of kD) {
+        const nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+          const p = this._board[nr][nc];
+          if (p && p.color === byColor && p.type === 'n') return true;
+        }
+      }
+      // King
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+            const p = this._board[nr][nc];
+            if (p && p.color === byColor && p.type === 'k') return true;
+          }
+        }
+      }
+      // Orthogonal (R, Q)
+      for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+        let nr = r + dr, nc = c + dc;
+        while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+          const p = this._board[nr][nc];
+          if (p) {
+            if (p.color === byColor && (p.type === 'r' || p.type === 'q')) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      // Diagonal (B, Q)
+      for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+        let nr = r + dr, nc = c + dc;
+        while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+          const p = this._board[nr][nc];
+          if (p) {
+            if (p.color === byColor && (p.type === 'b' || p.type === 'q')) return true;
+            break;
+          }
+          nr += dr; nc += dc;
+        }
+      }
+      return false;
+    }
+
+    in_check() {
+      const k = this._findKing(this._turn);
+      if (!k) return false;
+      return this._isAttacked(k[0], k[1], this._turn === 'w' ? 'b' : 'w');
+    }
+
+    _pseudoMoves(onlySquare) {
+      const moves = [];
+      const us = this._turn;
+      const them = us === 'w' ? 'b' : 'w';
+      const dir = us === 'w' ? -1 : 1;
+      const startRank = us === 'w' ? 6 : 1;
+      const promoRank = us === 'w' ? 0 : 7;
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const pc = this._board[r][c];
+          if (!pc || pc.color !== us) continue;
+          const from = this._rcToSq(r, c);
+          if (onlySquare && from !== onlySquare) continue;
+
+          if (pc.type === 'p') {
+            const nr = r + dir;
+            if (nr >= 0 && nr < 8 && !this._board[nr][c]) {
+              if (nr === promoRank) {
+                for (const pr of ['q','r','b','n']) moves.push({ from, to: this._rcToSq(nr, c), piece: 'p', color: us, promotion: pr });
+              } else {
+                moves.push({ from, to: this._rcToSq(nr, c), piece: 'p', color: us });
+                if (r === startRank && !this._board[r + 2 * dir][c]) {
+                  moves.push({ from, to: this._rcToSq(r + 2 * dir, c), piece: 'p', color: us, epDouble: true });
+                }
+              }
+            }
+            for (const dc of [-1, 1]) {
+              const nc = c + dc;
+              if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                const target = this._board[nr][nc];
+                const toSq = this._rcToSq(nr, nc);
+                if (target && target.color === them) {
+                  if (nr === promoRank) {
+                    for (const pr of ['q','r','b','n']) moves.push({ from, to: toSq, piece: 'p', color: us, captured: target.type, promotion: pr });
+                  } else {
+                    moves.push({ from, to: toSq, piece: 'p', color: us, captured: target.type });
+                  }
+                } else if (this._ep === toSq) {
+                  moves.push({ from, to: toSq, piece: 'p', color: us, captured: 'p', epCapture: true });
+                }
+              }
+            }
+          } else if (pc.type === 'n') {
+            for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+              const nr = r + dr, nc = c + dc;
+              if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                const t = this._board[nr][nc];
+                if (!t || t.color === them) moves.push({ from, to: this._rcToSq(nr, nc), piece: 'n', color: us, captured: t?.type });
+              }
+            }
+          } else if (pc.type === 'b' || pc.type === 'r' || pc.type === 'q') {
+            const dirs = [];
+            if (pc.type === 'b' || pc.type === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+            if (pc.type === 'r' || pc.type === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+            for (const [dr, dc] of dirs) {
+              let nr = r + dr, nc = c + dc;
+              while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                const t = this._board[nr][nc];
+                if (!t) {
+                  moves.push({ from, to: this._rcToSq(nr, nc), piece: pc.type, color: us });
+                } else {
+                  if (t.color === them) moves.push({ from, to: this._rcToSq(nr, nc), piece: pc.type, color: us, captured: t.type });
+                  break;
+                }
+                nr += dr; nc += dc;
+              }
+            }
+          } else if (pc.type === 'k') {
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) {
+                if (!dr && !dc) continue;
+                const nr = r + dr, nc = c + dc;
+                if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                  const t = this._board[nr][nc];
+                  if (!t || t.color === them) moves.push({ from, to: this._rcToSq(nr, nc), piece: 'k', color: us, captured: t?.type });
+                }
+              }
+            }
+            // Castling
+            const homeR = us === 'w' ? 7 : 0;
+            if (r === homeR && c === 4 && !this._isAttacked(homeR, 4, them)) {
+              const kFlag = us === 'w' ? 'K' : 'k';
+              const qFlag = us === 'w' ? 'Q' : 'q';
+              if (this._castling.includes(kFlag) && !this._board[homeR][5] && !this._board[homeR][6] &&
+                  !this._isAttacked(homeR, 5, them) && !this._isAttacked(homeR, 6, them)) {
+                moves.push({ from, to: this._rcToSq(homeR, 6), piece: 'k', color: us, castle: 'K' });
+              }
+              if (this._castling.includes(qFlag) && !this._board[homeR][3] && !this._board[homeR][2] && !this._board[homeR][1] &&
+                  !this._isAttacked(homeR, 3, them) && !this._isAttacked(homeR, 2, them)) {
+                moves.push({ from, to: this._rcToSq(homeR, 2), piece: 'k', color: us, castle: 'Q' });
+              }
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    _applyRaw(m) {
+      const state = {
+        turn: this._turn, castling: this._castling, ep: this._ep, half: this._half, full: this._full,
+        from: m.from, to: m.to, piece: m.piece, color: m.color, captured: m.captured,
+        promotion: m.promotion, castle: m.castle, epCapture: m.epCapture, san: m.san
+      };
+      const [fr, fc] = this._sqToRC(m.from);
+      const [tr, tc] = this._sqToRC(m.to);
+      const moving = this._board[fr][fc];
+      this._board[fr][fc] = null;
+      this._board[tr][tc] = m.promotion ? { type: m.promotion, color: m.color } : moving;
+
+      if (m.epCapture) {
+        this._board[fr][tc] = null;
+      }
+      if (m.castle === 'K') {
+        this._board[fr][5] = this._board[fr][7];
+        this._board[fr][7] = null;
+      } else if (m.castle === 'Q') {
+        this._board[fr][3] = this._board[fr][0];
+        this._board[fr][0] = null;
+      }
+
+      // Update castling rights
+      let c = this._castling;
+      if (m.piece === 'k') c = c.replace(m.color === 'w' ? /[KQ]/g : /[kq]/g, '');
+      if (m.from === 'a1' || m.to === 'a1') c = c.replace('Q', '');
+      if (m.from === 'h1' || m.to === 'h1') c = c.replace('K', '');
+      if (m.from === 'a8' || m.to === 'a8') c = c.replace('q', '');
+      if (m.from === 'h8' || m.to === 'h8') c = c.replace('k', '');
+      this._castling = c || '-';
+
+      this._ep = m.epDouble ? this._rcToSq((fr + tr) / 2, fc) : '-';
+      this._half = (m.piece === 'p' || m.captured) ? 0 : this._half + 1;
+      if (this._turn === 'b') this._full++;
+      this._turn = this._turn === 'w' ? 'b' : 'w';
+      return state;
+    }
+
+    _undoRaw(st) {
+      const [fr, fc] = this._sqToRC(st.from);
+      const [tr, tc] = this._sqToRC(st.to);
+      this._board[fr][fc] = { type: st.piece, color: st.color };
+      if (st.epCapture) {
+        this._board[tr][tc] = null;
+        this._board[fr][tc] = { type: 'p', color: st.color === 'w' ? 'b' : 'w' };
+      } else {
+        this._board[tr][tc] = st.captured ? { type: st.captured, color: st.color === 'w' ? 'b' : 'w' } : null;
+      }
+      if (st.castle === 'K') {
+        this._board[fr][7] = this._board[fr][5];
+        this._board[fr][5] = null;
+      } else if (st.castle === 'Q') {
+        this._board[fr][0] = this._board[fr][3];
+        this._board[fr][3] = null;
+      }
+      this._turn = st.turn;
+      this._castling = st.castling;
+      this._ep = st.ep;
+      this._half = st.half;
+      this._full = st.full;
+    }
+
+    moves(opts = {}) {
+      const pseudo = this._pseudoMoves(opts.square);
+      const legal = [];
+      const us = this._turn;
+      const them = us === 'w' ? 'b' : 'w';
+
+      for (const m of pseudo) {
+        const st = this._applyRaw(m);
+        const k = this._findKing(us);
+        const ok = k && !this._isAttacked(k[0], k[1], them);
+        if (ok) legal.push(m);
+        this._undoRaw(st);
+      }
+
+      // Compute SAN if verbose or needed
+      if (opts.verbose) {
+        const allLegal = opts.square ? this.moves({ verbose: false, _rawAll: true }) : legal;
+        for (const m of legal) {
+          m.san = this._toSan(m, allLegal);
+        }
+        return legal;
+      }
+      if (opts._rawAll) return legal;
+      return legal.map(m => this._toSan(m, legal));
+    }
+
+    _toSan(m, allLegal) {
+      if (m.castle === 'K') return this._suffixSan(m, 'O-O');
+      if (m.castle === 'Q') return this._suffixSan(m, 'O-O-O');
+      let san = '';
+      if (m.piece === 'p') {
+        if (m.captured) san += m.from[0] + 'x';
+        san += m.to;
+        if (m.promotion) san += '=' + m.promotion.toUpperCase();
+      } else {
+        san += m.piece.toUpperCase();
+        const same = allLegal.filter(o => o.piece === m.piece && o.to === m.to && o.from !== m.from);
+        if (same.length > 0) {
+          const sameFile = same.some(o => o.from[0] === m.from[0]);
+          const sameRank = same.some(o => o.from[1] === m.from[1]);
+          if (!sameFile) san += m.from[0];
+          else if (!sameRank) san += m.from[1];
+          else san += m.from;
+        }
+        if (m.captured) san += 'x';
+        san += m.to;
+      }
+      return this._suffixSan(m, san);
+    }
+
+    _suffixSan(m, base) {
+      const st = this._applyRaw(m);
+      let suffix = '';
+      if (this.in_check()) {
+        const hasReply = this._pseudoMoves().some(r => {
+          const s2 = this._applyRaw(r);
+          const k = this._findKing(this._turn === 'w' ? 'b' : 'w');
+          const ok = k && !this._isAttacked(k[0], k[1], this._turn);
+          this._undoRaw(s2);
+          return ok;
+        });
+        suffix = hasReply ? '+' : '#';
+      }
+      this._undoRaw(st);
+      return base + suffix;
+    }
+
+    move(arg) {
+      const legal = this.moves({ verbose: true });
+      let found = null;
+      if (typeof arg === 'string') {
+        const clean = arg.replace(/[+#?!]+$/, '');
+        found = legal.find(m => m.san === arg || m.san.replace(/[+#?!]+$/, '') === clean);
+      } else if (arg && typeof arg === 'object') {
+        found = legal.find(m => m.from === arg.from && m.to === arg.to && (!m.promotion || m.promotion === (arg.promotion || 'q')));
+      }
+      if (!found) return null;
+      const st = this._applyRaw(found);
+      this._history.push(st);
+      this._recordPos();
+      return found;
+    }
+
+    undo() {
+      const st = this._history.pop();
+      if (!st) return null;
+      const k = this._posKey();
+      if (this._posCounts[k]) this._posCounts[k]--;
+      this._undoRaw(st);
+      return st;
+    }
+
+    history(opts = {}) {
+      return opts.verbose ? this._history.map(h => ({ ...h })) : this._history.map(h => h.san);
+    }
+
+    in_checkmate() {
+      return this.in_check() && this.moves({ _rawAll: true }).length === 0;
+    }
+
+    in_stalemate() {
+      return !this.in_check() && this.moves({ _rawAll: true }).length === 0;
+    }
+
+    in_threefold_repetition() {
+      return (this._posCounts[this._posKey()] || 0) >= 3;
+    }
+
+    in_draw() {
+      return this._half >= 100 || this.in_stalemate() || this.in_threefold_repetition();
+    }
+
+    game_over() {
+      return this.in_checkmate() || this.in_draw();
+    }
+
+    load_pgn(pgn) {
+      if (!pgn || typeof pgn !== 'string') return false;
+      const normalized = pgn.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      const headers = {};
+      const headerRe = /\[\s*([A-Za-z0-9_]+)\s+"([^"]*)"\s*\]/g;
+      let match;
+      while ((match = headerRe.exec(normalized)) !== null) {
+        headers[match[1]] = match[2];
+      }
+      this.load(headers.FEN || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+      this._headers = headers;
+
+      let body = normalized.replace(/^\s*\[[^\]]*\]\s*$/gm, ' ');
+      body = body.replace(/\[\s*[A-Za-z0-9_]+\s+"[^"]*"\s*\]/g, ' ');
+      body = body.replace(/;[^\n]*/g, ' ');
+      body = body.replace(/\{[^}]*\}/g, ' ');
+      while (/\([^()]*\)/.test(body)) body = body.replace(/\([^()]*\)/g, ' ');
+      body = body.replace(/\$\d+/g, ' ');
+      body = body.replace(/(?:^|\s)e\.p\.(?=\s|$)/gi, ' ');
+      const tokens = body.trim().split(/\s+/);
+      let moveCount = 0;
+      for (const tok of tokens) {
+        if (!tok) continue;
+        if (/^(\d+\.+|\.\.\.)$/.test(tok)) continue;
+        if (/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(tok)) break;
+        let cleanTok = tok.replace(/^\d+\.+/, '').trim();
+        if (!cleanTok) continue;
+        cleanTok = cleanTok.replace(/^0-0-0([+#?!]*)$/, 'O-O-O$1').replace(/^0-0([+#?!]*)$/, 'O-O$1');
+        let mv = this.move(cleanTok);
+        if (!mv) {
+          // Flexible fallback for over-disambiguated SAN or lowercase promotion
+          const legal = this.moves({ verbose: true });
+          const stripped = cleanTok.replace(/[+#?!]+$/, '');
+          mv = legal.find(m => m.san.replace(/[+#?!]+$/, '').toLowerCase() === stripped.toLowerCase());
+          if (mv) {
+            mv = this.move({ from: mv.from, to: mv.to, promotion: mv.promotion || 'q' });
+          }
+        }
+        if (!mv) {
+          this._lastPgnError = `Could not parse move "${cleanTok}" at ply ${moveCount + 1}`;
+          return false;
+        }
+        moveCount++;
+      }
+      if (moveCount === 0) this._lastPgnError = 'No valid chess moves found in PGN.';
+      return moveCount > 0;
+    }
+  }
+
+  // ---------- SVG CHESS PIECES (Staunton-inspired Crisp Vector) ----------
+  const PIECE_SVGS = {
+    wp: `<svg viewBox="0 0 45 45" class="piece-svg"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#111" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+    wn: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="#fff"/><path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="#fff"/><circle cx="15" cy="15.5" r="1" fill="#111"/><path d="M 9,25.5 C 9.5,25 10,25.5 9.5,26" fill="#111"/></g></svg>`,
+    wb: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></svg>`,
+    wr: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#fff" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5" stroke-linecap="butt"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none" stroke-linejoin="miter"/></g></svg>`,
+    wq: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#fff" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-13.5V25L7 14l2 12z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></svg>`,
+    wk: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
+    bp: `<svg viewBox="0 0 45 45" class="piece-svg"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#222" stroke="#111" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+    bn: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="#222"/><path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="#222"/><circle cx="15" cy="15.5" r="1" fill="#eee" stroke="#eee"/><path d="M 9,25.5 C 9.5,25 10,25.5 9.5,26" fill="#eee" stroke="#eee"/><path d="M 24.55,10.4 L 24.1,11.85 L 24.6,12 C 27.75,13 30.25,14.49 32.5,18.75 C 34.75,23.01 35.75,29.06 35.25,39 L 35.2,39.5 L 37.45,39.5 L 37.5,39 C 38,28.94 36.62,22.15 34.25,17.66 C 31.88,13.17 28.46,11.02 25.06,10.5 L 24.55,10.4 z" fill="#eee" stroke="none"/></g></svg>`,
+    bb: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#222" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#eee" stroke-linejoin="miter"/></g></svg>`,
+    br: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#222" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#eee" stroke-width="1" stroke-linejoin="miter"/></g></svg>`,
+    bq: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="#222" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#222" stroke="none"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/></g><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke-linecap="butt"/><path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0M10.5 37.5a35 35 1 0 0 24 0" fill="none" stroke="#eee" stroke-width="1"/></g></svg>`,
+    bk: `<svg viewBox="0 0 45 45" class="piece-svg"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#222" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#222"/><path d="M20 8h5" stroke-linejoin="miter"/><path d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5l.01 2.1-.01-2.1C20 18 10.85 14 6.97 19.85 4.5 25.5 13 29.5 13 29.5" stroke="#eee" stroke-width="1"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#eee" stroke-width="1"/></g></svg>`
+  };
+
+  // ---------- SAMPLE GAMES ----------
+  const SAMPLE_GAMES = [
+    {
+      id: 'sample-1',
+      title: 'Tactical Blitz Clash (Sicilian)',
+      white: { username: 'Alex_Tactician', rating: 1542 },
+      black: { username: 'KnightRider99', rating: 1528 },
+      time_class: 'blitz',
+      resultText: '1-0 (White won)',
+      opening: 'Sicilian Defense: Open',
+      pgn: `[Event "Live Chess"]\n[Site "Chess.com"]\n[White "Alex_Tactician"]\n[Black "KnightRider99"]\n[Result "1-0"]\n[WhiteElo "1542"]\n[BlackElo "1528"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Bg5 e6 7. f4 Be7 8. Qf3 Qc7 9. O-O-O Nbd7 10. g4 b5 11. Bxf6 Nxf6 12. g5 Nd7 13. f5 Bxg5+ 14. Kb1 Ne5 15. Qh5 Qe7 16. Nxe6 Bxe6 17. fxe6 g6 18. exf7+ Qxf7 19. Qxg5 O-O 20. Rxd6 Rae8 21. Nd5 Nf3 22. Qh6 Rxe4 23. Bd3 Re5 24. Rxg6+ hxg6 25. Bxg6 Qg7 26. Qxg7+ Kxg7 27. Nc3 Kxg6 1-0`
+    },
+    {
+      id: 'sample-2',
+      title: 'The Opera Game (Morphy, 1858)',
+      white: { username: 'PaulMorphy', rating: 2600 },
+      black: { username: 'Duke_Isouard', rating: 1950 },
+      time_class: 'rapid',
+      resultText: '1-0 (Checkmate)',
+      opening: 'Philidor Defense',
+      pgn: `[Event "Paris Opera"]\n[White "PaulMorphy"]\n[Black "Duke_Isouard"]\n[Result "1-0"]\n[WhiteElo "2600"]\n[BlackElo "1950"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`
+    },
+    {
+      id: 'sample-3',
+      title: 'Italian Game Blunder & Comeback',
+      white: { username: 'ClubPlayer_IN', rating: 1210 },
+      black: { username: 'RapidShark', rating: 1235 },
+      time_class: 'rapid',
+      resultText: '0-1 (Black won)',
+      opening: 'Italian Game: Giuoco Piano',
+      pgn: `[Event "Live Chess"]\n[White "ClubPlayer_IN"]\n[Black "RapidShark"]\n[Result "0-1"]\n[WhiteElo "1210"]\n[BlackElo "1235"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. Qb3 Nce7 11. O-O O-O 12. Rfe1 c6 13. Ne5 Qb6 14. Qxb6 axb6 15. Ndf3 Be6 16. Ng5 Bf5 17. g4 Bc8 18. Ngxf7 Rxf7 19. Nxf7 Kxf7 20. Re5 Bxg4 21. Rae1 Kf6 22. R5e4 Bf5 23. Re5 Rd8 24. Kg2 Ng6 25. Re8 Rxe8 26. Rxe8 Ndf4+ 27. Kf3 b5 28. Bb3 Ne6 29. Rb8 Nxd4+ 30. Ke3 Nxb3 31. axb3 Ne5 32. Rxb7 Ng4+ 0-1`
+    }
+  ];
+
+  // ---------- CLASSIFICATION META ----------
+  const CLASS_META = {
+    brilliant:  { label: 'Brilliant',  glyph: '!!', bg: 'bg-cyan-500/20',    border: 'border-cyan-400/50',    text: 'text-cyan-300',    hex: '#22d3ee' },
+    great:      { label: 'Great',      glyph: '!',  bg: 'bg-sky-500/20',     border: 'border-sky-400/50',     text: 'text-sky-300',     hex: '#38bdf8' },
+    best:       { label: 'Best',       glyph: '★',  bg: 'bg-emerald-500/20', border: 'border-emerald-400/50', text: 'text-emerald-300', hex: '#34d399' },
+    excellent:  { label: 'Excellent',  glyph: '✓',  bg: 'bg-teal-500/20',    border: 'border-teal-400/50',    text: 'text-teal-300',    hex: '#2dd4bf' },
+    good:       { label: 'Good',       glyph: '•',  bg: 'bg-lime-500/15',    border: 'border-lime-400/40',    text: 'text-lime-300',    hex: '#a3e635' },
+    book:       { label: 'Book',       glyph: '📖', bg: 'bg-amber-700/25',   border: 'border-amber-600/40',   text: 'text-amber-300',   hex: '#d97706' },
+    inaccuracy: { label: 'Inaccuracy', glyph: '?!', bg: 'bg-amber-500/20',   border: 'border-amber-400/50',   text: 'text-amber-300',   hex: '#fbbf24' },
+    mistake:    { label: 'Mistake',    glyph: '?',  bg: 'bg-orange-500/20',  border: 'border-orange-400/50',  text: 'text-orange-300',  hex: '#fb923c' },
+    blunder:    { label: 'Blunder',    glyph: '??', bg: 'bg-rose-500/20',    border: 'border-rose-500/50',    text: 'text-rose-300',    hex: '#f43f5e' }
+  };
+
+  // ---------- PIECE-SQUARE TABLES & ENGINE ----------
+  const PIECE_VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+  const PST = {
+    p: [
+      [ 0,  0,  0,  0,  0,  0,  0,  0],
+      [50, 50, 50, 50, 50, 50, 50, 50],
+      [10, 10, 20, 30, 30, 20, 10, 10],
+      [ 5,  5, 10, 25, 25, 10,  5,  5],
+      [ 0,  0,  0, 20, 20,  0,  0,  0],
+      [ 5, -5,-10,  0,  0,-10, -5,  5],
+      [ 5, 10, 10,-20,-20, 10, 10,  5],
+      [ 0,  0,  0,  0,  0,  0,  0,  0]
+    ],
+    n: [
+      [-50,-40,-30,-30,-30,-30,-40,-50],
+      [-40,-20,  0,  0,  0,  0,-20,-40],
+      [-30,  0, 10, 15, 15, 10,  0,-30],
+      [-30,  5, 15, 20, 20, 15,  5,-30],
+      [-30,  0, 15, 20, 20, 15,  0,-30],
+      [-30,  5, 10, 15, 15, 10,  5,-30],
+      [-40,-20,  0,  5,  5,  0,-20,-40],
+      [-50,-40,-30,-30,-30,-30,-40,-50]
+    ],
+    b: [
+      [-20,-10,-10,-10,-10,-10,-10,-20],
+      [-10,  0,  0,  0,  0,  0,  0,-10],
+      [-10,  0,  5, 10, 10,  5,  0,-10],
+      [-10,  5,  5, 10, 10,  5,  5,-10],
+      [-10,  0, 10, 10, 10, 10,  0,-10],
+      [-10, 10, 10, 10, 10, 10, 10,-10],
+      [-10,  5,  0,  0,  0,  0,  5,-10],
+      [-20,-10,-10,-10,-10,-10,-10,-20]
+    ],
+    r: [
+      [ 0,  0,  0,  0,  0,  0,  0,  0],
+      [ 5, 10, 10, 10, 10, 10, 10,  5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [-5,  0,  0,  0,  0,  0,  0, -5],
+      [ 0,  0,  0,  5,  5,  0,  0,  0]
+    ],
+    q: [
+      [-20,-10,-10, -5, -5,-10,-10,-20],
+      [-10,  0,  0,  0,  0,  0,  0,-10],
+      [-10,  0,  5,  5,  5,  5,  0,-10],
+      [ -5,  0,  5,  5,  5,  5,  0, -5],
+      [  0,  0,  5,  5,  5,  5,  0, -5],
+      [-10,  5,  5,  5,  5,  5,  0,-10],
+      [-10,  0,  5,  0,  0,  0,  0,-10],
+      [-20,-10,-10, -5, -5,-10,-10,-20]
+    ],
+    k: [
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-30,-40,-40,-50,-50,-40,-40,-30],
+      [-20,-30,-30,-40,-40,-30,-30,-20],
+      [-10,-20,-20,-20,-20,-20,-20,-10],
+      [ 20, 20,  0,  0,  0,  0, 20, 20],
+      [ 20, 30, 10,  0,  0, 10, 30, 20]
+    ]
+  };
+
+  function evaluateBoardStatic(game) {
+    if (game.in_checkmate()) {
+      return game.turn() === 'w' ? -99999 : 99999;
+    }
+    if (game.in_draw() || game.in_stalemate() || game.in_threefold_repetition()) {
+      return 0;
+    }
+    const board = game.board();
+    let score = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const piece = board[r][c];
+        if (!piece) continue;
+        const val = PIECE_VAL[piece.type] || 0;
+        const pstRow = piece.color === 'w' ? r : 7 - r;
+        const pstVal = PST[piece.type] ? PST[piece.type][pstRow][c] : 0;
+        if (piece.color === 'w') score += val + pstVal;
+        else score -= (val + pstVal);
+      }
+    }
+    return score;
+  }
+
+  function orderMoves(moves) {
+    return moves.sort((a, b) => {
+      let scoreA = 0, scoreB = 0;
+      if (a.captured) scoreA += 10 * (PIECE_VAL[a.captured] || 100) - (PIECE_VAL[a.piece] || 100);
+      if (b.captured) scoreB += 10 * (PIECE_VAL[b.captured] || 100) - (PIECE_VAL[b.piece] || 100);
+      if (a.promotion) scoreA += 800;
+      if (b.promotion) scoreB += 800;
+      if (a.san.includes('+')) scoreA += 40;
+      if (b.san.includes('+')) scoreB += 40;
+      return scoreB - scoreA;
+    });
+  }
+
+  function alphabeta(game, depth, alpha, beta, maximizing) {
+    if (depth === 0 || game.game_over()) {
+      const s = evaluateBoardStatic(game);
+      if (game.in_checkmate()) {
+        return maximizing ? -99000 - depth : 99000 + depth;
+      }
+      return s;
+    }
+    const moves = orderMoves(game.moves({ verbose: true }));
+    if (maximizing) {
+      let maxEval = -Infinity;
+      for (let i = 0; i < moves.length; i++) {
+        game.move(moves[i]);
+        const ev = alphabeta(game, depth - 1, alpha, beta, false);
+        game.undo();
+        if (ev > maxEval) maxEval = ev;
+        if (ev > alpha) alpha = ev;
+        if (beta <= alpha) break;
+      }
+      return maxEval;
+    } else {
+      let minEval = Infinity;
+      for (let i = 0; i < moves.length; i++) {
+        game.move(moves[i]);
+        const ev = alphabeta(game, depth - 1, alpha, beta, true);
+        game.undo();
+        if (ev < minEval) minEval = ev;
+        if (ev < beta) beta = ev;
+        if (beta <= alpha) break;
+      }
+      return minEval;
+    }
+  }
+
+  function findBestMove(game, depth = 2) {
+    const moves = orderMoves(game.moves({ verbose: true }));
+    if (moves.length === 0) return { bestMove: null, bestEval: evaluateBoardStatic(game) };
+    const isWhite = game.turn() === 'w';
+    let bestMove = moves[0];
+    let bestEval = isWhite ? -Infinity : Infinity;
+    let alpha = -Infinity, beta = Infinity;
+
+    for (let i = 0; i < moves.length; i++) {
+      game.move(moves[i]);
+      const ev = alphabeta(game, depth - 1, alpha, beta, !isWhite);
+      game.undo();
+      if (isWhite) {
+        if (ev > bestEval) { bestEval = ev; bestMove = moves[i]; }
+        if (ev > alpha) alpha = ev;
+      } else {
+        if (ev < bestEval) { bestEval = ev; bestMove = moves[i]; }
+        if (ev < beta) beta = ev;
+      }
+    }
+    return { bestMove, bestEval };
+  }
+
+  function cpToWinPct(cp) {
+    const clamped = Math.max(-1500, Math.min(1500, cp));
+    return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+  }
+
+  function formatEval(cp) {
+    if (Math.abs(cp) >= 90000) {
+      return cp > 0 ? '+M' : '-M';
+    }
+    const pawns = cp / 100;
+    return (pawns > 0 ? '+' : '') + pawns.toFixed(2);
+  }
+
+  // ---------- SOUND ENGINE (Web Audio API) ----------
+  let audioCtx = null;
+  let soundEnabled = true;
+
+  function playSound(type) {
+    if (!soundEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      if (type === 'capture') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.start(now); osc.stop(now + 0.09);
+      } else if (type === 'check') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.12);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        osc.start(now); osc.stop(now + 0.13);
+      } else if (type === 'blunder') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.linearRampToValueAtTime(140, now + 0.18);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        osc.start(now); osc.stop(now + 0.19);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(160, now + 0.055);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.start(now); osc.stop(now + 0.06);
+      }
+    } catch (e) {}
+  }
+
+  // ---------- APP STATE ----------
+  const state = {
+    gameMeta: null,
+    moves: [],
+    fens: [],
+    evals: [],
+    analyses: [],
+    currentPly: 0,
+    flipped: false,
+    showBestArrow: true,
+    isAutoPlaying: false,
+    autoPlayTimer: null,
+    exploreMode: false,
+    exploreChess: null,
+    selectedSquare: null,
+    legalTargets: [],
+    whiteAcc: null,
+    blackAcc: null,
+    analysisRunId: 0
+  };
+
+  // ---------- DOM REFS ----------
+  const el = {
+    viewReview: document.getElementById('viewReview'),
+    viewSummary: document.getElementById('viewSummary'),
+    viewImport: document.getElementById('viewImport'),
+    tabReview: document.getElementById('tabReview'),
+    tabSummary: document.getElementById('tabSummary'),
+    tabImport: document.getElementById('tabImport'),
+    chessboard: document.getElementById('chessboard'),
+    boardArrows: document.getElementById('boardArrows'),
+    moveStrip: document.getElementById('moveStrip'),
+    fullMoveGridPanel: document.getElementById('fullMoveGridPanel'),
+    fullMoveGrid: document.getElementById('fullMoveGrid'),
+    evalBarBlack: document.getElementById('evalBarBlack'),
+    evalBarWhite: document.getElementById('evalBarWhite'),
+    evalBarScore: document.getElementById('evalBarScore'),
+    topName: document.getElementById('topName'),
+    topRating: document.getElementById('topRating'),
+    topAvatar: document.getElementById('topAvatar'),
+    topCaptured: document.getElementById('topCaptured'),
+    topAccuracyPill: document.getElementById('topAccuracyPill'),
+    bottomName: document.getElementById('bottomName'),
+    bottomRating: document.getElementById('bottomRating'),
+    bottomAvatar: document.getElementById('bottomAvatar'),
+    bottomCaptured: document.getElementById('bottomCaptured'),
+    bottomAccuracyPill: document.getElementById('bottomAccuracyPill'),
+    coachBadgeIcon: document.getElementById('coachBadgeIcon'),
+    coachMoveTitle: document.getElementById('coachMoveTitle'),
+    coachClassLabel: document.getElementById('coachClassLabel'),
+    coachOpeningName: document.getElementById('coachOpeningName'),
+    coachEvalPill: document.getElementById('coachEvalPill'),
+    coachExplanation: document.getElementById('coachExplanation'),
+    btnToggleBestArrow: document.getElementById('btnToggleBestArrow'),
+    bestArrowBtnText: document.getElementById('bestArrowBtnText'),
+    btnRetryMove: document.getElementById('btnRetryMove'),
+    btnBackToGame: document.getElementById('btnBackToGame'),
+    btnPlayPause: document.getElementById('btnPlayPause'),
+    iconPlayPause: document.getElementById('iconPlayPause'),
+    analysisBanner: document.getElementById('analysisBanner'),
+    analysisStatusText: document.getElementById('analysisStatusText'),
+    analysisPctText: document.getElementById('analysisPctText'),
+    analysisProgressBar: document.getElementById('analysisProgressBar'),
+    evalGraphSvg: document.getElementById('evalGraphSvg'),
+    breakdownTable: document.getElementById('breakdownTable'),
+    keyMomentsList: document.getElementById('keyMomentsList'),
+    fetchedGamesList: document.getElementById('fetchedGamesList'),
+    fetchStatusMsg: document.getElementById('fetchStatusMsg'),
+    sampleGamesList: document.getElementById('sampleGamesList'),
+    toast: document.getElementById('toast')
+  };
+
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.remove('hidden');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.toast.classList.add('hidden'), 2600);
+  }
+
+  // ---------- TAB SWITCHING ----------
+  function switchTab(tab) {
+    stopAutoPlay();
+    [el.viewReview, el.viewSummary, el.viewImport].forEach(v => v.classList.add('hidden'));
+    [el.tabReview, el.tabSummary, el.tabImport].forEach(t => {
+      t.classList.remove('text-emerald-400', 'border-emerald-400');
+      t.classList.add('text-slate-400', 'border-transparent');
+    });
+
+    if (tab === 'review') {
+      el.viewReview.classList.remove('hidden');
+      el.tabReview.classList.add('text-emerald-400', 'border-emerald-400');
+      el.tabReview.classList.remove('text-slate-400', 'border-transparent');
+    } else if (tab === 'summary') {
+      el.viewSummary.classList.remove('hidden');
+      el.tabSummary.classList.add('text-emerald-400', 'border-emerald-400');
+      el.tabSummary.classList.remove('text-slate-400', 'border-transparent');
+      renderSummaryView();
+    } else {
+      el.viewImport.classList.remove('hidden');
+      el.tabImport.classList.add('text-emerald-400', 'border-emerald-400');
+      el.tabImport.classList.remove('text-slate-400', 'border-transparent');
+    }
+  }
+
+  // ---------- GAME LOADING & ASYNC ANALYSIS ----------
+  function loadGameFromObject(gameObj) {
+    stopAutoPlay();
+    const parser = new Chess();
+    const loaded = parser.load_pgn(gameObj.pgn, { sloppy: true });
+    if (!loaded) {
+      showToast('Could not parse PGN.');
+      return false;
+    }
+
+    const history = parser.history({ verbose: true });
+    if (history.length === 0) {
+      showToast('No moves found in PGN.');
+      return false;
+    }
+
+    const headers = parser.header();
+    const temp = new Chess(headers.FEN || undefined);
+    const fens = [temp.fen()];
+    for (const m of history) {
+      temp.move(m);
+      fens.push(temp.fen());
+    }
+    const whiteName = gameObj.white?.username || headers.White || 'White';
+    const blackName = gameObj.black?.username || headers.Black || 'Black';
+    const whiteRating = gameObj.white?.rating || headers.WhiteElo || '?';
+    const blackRating = gameObj.black?.rating || headers.BlackElo || '?';
+
+    state.gameMeta = {
+      title: gameObj.title || `${whiteName} vs ${blackName}`,
+      white: { username: whiteName, rating: whiteRating },
+      black: { username: blackName, rating: blackRating },
+      time_class: gameObj.time_class || 'standard',
+      resultText: gameObj.resultText || headers.Result || '*',
+      opening: gameObj.opening || headers.ECOUrl?.split('/').pop()?.replace(/-/g, ' ') || headers.Opening || 'Chess Game',
+      apiAccuracies: gameObj.accuracies || null
+    };
+
+    state.moves = history;
+    state.fens = fens;
+    state.evals = new Array(fens.length).fill(20);
+    state.analyses = new Array(fens.length).fill(null);
+    state.currentPly = Math.min(1, fens.length - 1);
+    state.exploreMode = false;
+    state.exploreChess = null;
+    state.selectedSquare = null;
+    state.legalTargets = [];
+    state.whiteAcc = state.gameMeta.apiAccuracies?.white ?? null;
+    state.blackAcc = state.gameMeta.apiAccuracies?.black ?? null;
+
+    if (gameObj.focusUser && blackName.toLowerCase() === gameObj.focusUser.toLowerCase()) {
+      state.flipped = true;
+    } else {
+      state.flipped = false;
+    }
+
+    renderAll();
+    switchTab('review');
+    runAsyncAnalysis();
+    return true;
+  }
+
+  function buildExplanation(move, cls, bestMove, evalBefore, evalAfter, isWhite) {
+    const side = isWhite ? 'White' : 'Black';
+    const opp = isWhite ? 'Black' : 'White';
+    const evalStr = formatEval(evalAfter);
+
+    if (cls === 'book') {
+      return `Standard opening theory (${move.san}), developing pieces and fighting for the center.`;
+    }
+    if (move.san.includes('#')) {
+      return `Checkmate! ${side} delivers the decisive blow with ${move.san}.`;
+    }
+    if (cls === 'brilliant') {
+      return `${move.san} is a brilliant tactical resource! It maintains a winning edge (${evalStr}) while creating sharp threats.`;
+    }
+    if (cls === 'best' || cls === 'excellent') {
+      if (move.captured) return `${move.san} is the strongest continuation, winning material cleanly (${evalStr}).`;
+      if (move.san.includes('+')) return `${move.san} keeps ${opp}'s king under pressure and holds the initiative (${evalStr}).`;
+      return `${move.san} is the top engine choice, improving piece activity and keeping ${evalStr}.`;
+    }
+    if (cls === 'great') {
+      return `${move.san} is the only move that preserves the advantage here (${evalStr}).`;
+    }
+    if (cls === 'good') {
+      return `${move.san} is a solid practical move (${evalStr}), though ${bestMove ? bestMove.san : 'another line'} was slightly more accurate.`;
+    }
+    if (cls === 'inaccuracy') {
+      return `${move.san} lets some advantage slip (${evalStr}). ${bestMove ? `Playing ${bestMove.san} kept tighter control.` : ''}`;
+    }
+    if (cls === 'mistake') {
+      return `${move.san} is a mistake that swings the evaluation to ${evalStr}. ${bestMove ? `${bestMove.san} was much stronger here.` : ''}`;
+    }
+    return `${move.san} is a serious blunder (${evalStr})! ${bestMove ? `${bestMove.san} was needed to stay in the game.` : ''}`;
+  }
+
+  function runAsyncAnalysis() {
+    const runId = ++state.analysisRunId;
+    const total = state.moves.length;
+    let idx = 0;
+    const whiteAccList = [];
+    const blackAccList = [];
+
+    el.analysisBanner.classList.remove('hidden');
+    el.analysisProgressBar.style.width = '0%';
+    el.analysisPctText.textContent = '0%';
+    el.analysisStatusText.textContent = `Analyzing 0/${total} moves...`;
+
+    function step() {
+      if (runId !== state.analysisRunId) return;
+      const chunkEnd = Math.min(idx + 2, total);
+
+      while (idx < chunkEnd) {
+        const ply = idx + 1;
+        const posBefore = new Chess(state.fens[idx]);
+        const posAfter = new Chess(state.fens[ply]);
+        const move = state.moves[idx];
+        const isWhite = move.color === 'w';
+
+        const { bestMove, bestEval } = findBestMove(posBefore, 2);
+        let playedEval;
+        if (bestMove && bestMove.san === move.san) {
+          playedEval = bestEval;
+        } else {
+          playedEval = alphabeta(posAfter, 1, -Infinity, Infinity, !isWhite);
+        }
+
+        if (idx === 0) state.evals[0] = bestEval;
+        state.evals[ply] = playedEval;
+
+        const winBefore = isWhite ? cpToWinPct(bestEval) : 100 - cpToWinPct(bestEval);
+        const winAfter = isWhite ? cpToWinPct(playedEval) : 100 - cpToWinPct(playedEval);
+        const winLoss = Math.max(0, winBefore - winAfter);
+
+        let cls = 'good';
+        if (ply <= 6 && winLoss <= 4) {
+          cls = 'book';
+        } else if (bestMove && bestMove.san === move.san) {
+          if (move.captured === undefined && winBefore > 55 && winLoss === 0 && move.san.includes('+')) {
+            cls = 'great';
+          } else {
+            cls = 'best';
+          }
+        } else if (winLoss <= 1.8) {
+          cls = 'best';
+        } else if (winLoss <= 4.5) {
+          cls = 'excellent';
+        } else if (winLoss <= 8.5) {
+          cls = 'good';
+        } else if (winLoss <= 15) {
+          cls = 'inaccuracy';
+        } else if (winLoss <= 25) {
+          cls = 'mistake';
+        } else {
+          cls = 'blunder';
+        }
+
+        const moveAcc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669));
+        if (isWhite) whiteAccList.push(moveAcc);
+        else blackAccList.push(moveAcc);
+
+        state.analyses[ply] = {
+          ply,
+          move,
+          cls,
+          evalBefore: bestEval,
+          evalAfter: playedEval,
+          bestMove,
+          winLoss,
+          explanation: buildExplanation(move, cls, bestMove, bestEval, playedEval, isWhite)
+        };
+
+        idx++;
+      }
+
+      const pct = Math.round((idx / total) * 100);
+      el.analysisProgressBar.style.width = `${pct}%`;
+      el.analysisPctText.textContent = `${pct}%`;
+      el.analysisStatusText.textContent = `Analyzing ${idx}/${total} moves...`;
+
+      if (idx < total) {
+        setTimeout(step, 0);
+      } else {
+        if (!state.gameMeta.apiAccuracies) {
+          state.whiteAcc = whiteAccList.length ? (whiteAccList.reduce((a, b) => a + b, 0) / whiteAccList.length).toFixed(1) : '100.0';
+          state.blackAcc = blackAccList.length ? (blackAccList.reduce((a, b) => a + b, 0) / blackAccList.length).toFixed(1) : '100.0';
+        } else {
+          state.whiteAcc = Number(state.gameMeta.apiAccuracies.white).toFixed(1);
+          state.blackAcc = Number(state.gameMeta.apiAccuracies.black).toFixed(1);
+        }
+        el.analysisBanner.classList.add('hidden');
+        renderAll();
+        if (!el.viewSummary.classList.contains('hidden')) renderSummaryView();
+      }
+    }
+
+    setTimeout(step, 20);
+  }
+
+  // ---------- RENDERING ----------
+  function getCurrentChess() {
+    if (state.exploreMode && state.exploreChess) return state.exploreChess;
+    return new Chess(state.fens[state.currentPly]);
+  }
+
+  function renderAll() {
+    renderPlayerBars();
+    renderBoard();
+    renderEvalBar();
+    renderMoveStrip();
+    renderFullMoveGrid();
+    renderCoachCard();
+  }
+
+  function computeCaptured(chess) {
+    const startCounts = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+    const current = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+    const board = chess.board();
+    let wMat = 0, bMat = 0;
+    const matMap = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const pc = board[r][c];
+        if (pc && pc.type !== 'k') {
+          current[pc.color][pc.type]++;
+          if (pc.color === 'w') wMat += matMap[pc.type];
+          else bMat += matMap[pc.type];
+        }
+      }
+    }
+
+    const glyphMap = {
+      w: { q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+      b: { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+    };
+
+    const wCapturedStr = ['q', 'r', 'b', 'n', 'p'].map(t => glyphMap.b[t].repeat(Math.max(0, startCounts[t] - current.b[t]))).join('');
+    const bCapturedStr = ['q', 'r', 'b', 'n', 'p'].map(t => glyphMap.w[t].repeat(Math.max(0, startCounts[t] - current.w[t]))).join('');
+
+    return {
+      wCapturedStr,
+      bCapturedStr,
+      wAdv: wMat - bMat,
+      bAdv: bMat - wMat
+    };
+  }
+
+  function renderPlayerBars() {
+    if (!state.gameMeta) return;
+    const chess = getCurrentChess();
+    const cap = computeCaptured(chess);
+    const w = state.gameMeta.white;
+    const b = state.gameMeta.black;
+
+    const topIsWhite = state.flipped;
+    const topPlayer = topIsWhite ? w : b;
+    const botPlayer = topIsWhite ? b : w;
+
+    el.topName.textContent = topPlayer.username;
+    el.topRating.textContent = `(${topPlayer.rating})`;
+    el.topAvatar.textContent = topPlayer.username.charAt(0).toUpperCase();
+    el.topAvatar.className = topIsWhite
+      ? 'w-7 h-7 rounded-md bg-slate-100 border border-slate-300 flex items-center justify-center text-xs font-bold text-slate-900 shrink-0'
+      : 'w-7 h-7 rounded-md bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold text-slate-200 shrink-0';
+
+    el.bottomName.textContent = botPlayer.username;
+    el.bottomRating.textContent = `(${botPlayer.rating})`;
+    el.bottomAvatar.textContent = botPlayer.username.charAt(0).toUpperCase();
+    el.bottomAvatar.className = !topIsWhite
+      ? 'w-7 h-7 rounded-md bg-slate-100 border border-slate-300 flex items-center justify-center text-xs font-bold text-slate-900 shrink-0'
+      : 'w-7 h-7 rounded-md bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold text-slate-200 shrink-0';
+
+    const topCap = topIsWhite ? cap.wCapturedStr : cap.bCapturedStr;
+    const topAdv = topIsWhite ? cap.wAdv : cap.bAdv;
+    const botCap = !topIsWhite ? cap.wCapturedStr : cap.bCapturedStr;
+    const botAdv = !topIsWhite ? cap.wAdv : cap.bAdv;
+
+    el.topCaptured.innerHTML = `<span>${topCap}</span>${topAdv > 0 ? `<span class="text-[10px] font-mono text-emerald-400 font-semibold">+${topAdv}</span>` : ''}`;
+    el.bottomCaptured.innerHTML = `<span>${botCap}</span>${botAdv > 0 ? `<span class="text-[10px] font-mono text-emerald-400 font-semibold">+${botAdv}</span>` : ''}`;
+
+    const wAccTxt = state.whiteAcc !== null ? `${state.whiteAcc}%` : '--%';
+    const bAccTxt = state.blackAcc !== null ? `${state.blackAcc}%` : '--%';
+    el.topAccuracyPill.textContent = topIsWhite ? wAccTxt : bAccTxt;
+    el.bottomAccuracyPill.textContent = !topIsWhite ? wAccTxt : bAccTxt;
+  }
+
+  function renderEvalBar() {
+    let cp = state.evals[state.currentPly] ?? 0;
+    if (state.exploreMode && state.exploreChess) {
+      cp = evaluateBoardStatic(state.exploreChess);
+    }
+    const whiteWinPct = cpToWinPct(cp);
+    const clampedWhite = Math.max(5, Math.min(95, whiteWinPct));
+    const blackHeight = state.flipped ? clampedWhite : 100 - clampedWhite;
+
+    el.evalBarBlack.style.height = `${blackHeight}%`;
+    el.evalBarScore.textContent = Math.abs(cp) >= 90000 ? 'M' : (cp / 100).toFixed(1);
+  }
+
+  function squareToCoords(sq) {
+    const file = sq.charCodeAt(0) - 97;
+    const rank = parseInt(sq[1], 10) - 1;
+    const col = state.flipped ? 7 - file : file;
+    const row = state.flipped ? rank : 7 - rank;
+    return { x: col * 100 + 50, y: row * 100 + 50 };
+  }
+
+  function renderArrows() {
+    el.boardArrows.innerHTML = '';
+    if (!state.showBestArrow || state.exploreMode || state.currentPly === 0) return;
+
+    const analysis = state.analyses[state.currentPly];
+    if (!analysis || !analysis.bestMove) return;
+
+    const from = squareToCoords(analysis.bestMove.from);
+    const to = squareToCoords(analysis.bestMove.to);
+    const color = analysis.bestMove.san === analysis.move.san ? '#10b981' : '#38bdf8';
+
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const ux = dx / len, uy = dy / len;
+    const endX = to.x - ux * 22;
+    const endY = to.y - uy * 22;
+
+    el.boardArrows.innerHTML = `
+      <defs>
+        <marker id="bestArrowHead" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+          <polygon points="0 0, 4 2, 0 4" fill="${color}" />
+        </marker>
+      </defs>
+      <line x1="${from.x}" y1="${from.y}" x2="${endX}" y2="${endY}"
+        stroke="${color}" stroke-width="14" stroke-linecap="round" opacity="0.78"
+        marker-end="url(#bestArrowHead)" />
+    `;
+  }
+
+  function renderBoard() {
+    const chess = getCurrentChess();
+    const board = chess.board();
+    const inCheck = chess.in_check();
+    const turn = chess.turn();
+
+    const lastMove = !state.exploreMode && state.currentPly > 0
+      ? state.moves[state.currentPly - 1]
+      : (state.exploreMode && state.exploreChess ? state.exploreChess.history({ verbose: true }).slice(-1)[0] : null);
+
+    el.chessboard.innerHTML = '';
+
+    for (let rIdx = 0; rIdx < 8; rIdx++) {
+      for (let cIdx = 0; cIdx < 8; cIdx++) {
+        const boardRow = state.flipped ? 7 - rIdx : rIdx;
+        const boardCol = state.flipped ? 7 - cIdx : cIdx;
+        const fileChar = String.fromCharCode(97 + boardCol);
+        const rankNum = 8 - boardRow;
+        const sqName = `${fileChar}${rankNum}`;
+        const isLight = (boardRow + boardCol) % 2 === 0;
+        const piece = board[boardRow][boardCol];
+
+        const sqDiv = document.createElement('div');
+        sqDiv.dataset.square = sqName;
+        sqDiv.className = `relative flex items-center justify-center cursor-pointer ${isLight ? 'sq-light' : 'sq-dark'}`;
+
+        if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) {
+          sqDiv.classList.remove('sq-light', 'sq-dark');
+          sqDiv.classList.add(isLight ? 'sq-last-light' : 'sq-last-dark');
+        }
+        if (state.selectedSquare === sqName) {
+          sqDiv.classList.add('sq-selected');
+        }
+        if (inCheck && piece && piece.type === 'k' && piece.color === turn) {
+          sqDiv.classList.add('sq-check');
+        }
+
+        if (cIdx === 0) {
+          const rankLbl = document.createElement('span');
+          rankLbl.textContent = rankNum;
+          rankLbl.className = `absolute top-0.5 left-0.5 text-[9px] font-bold leading-none pointer-events-none ${isLight ? 'text-[#779954]' : 'text-[#e9edcc]'}`;
+          sqDiv.appendChild(rankLbl);
+        }
+        if (rIdx === 7) {
+          const fileLbl = document.createElement('span');
+          fileLbl.textContent = fileChar;
+          fileLbl.className = `absolute bottom-0.5 right-0.5 text-[9px] font-bold leading-none pointer-events-none ${isLight ? 'text-[#779954]' : 'text-[#e9edcc]'}`;
+          sqDiv.appendChild(fileLbl);
+        }
+
+        if (piece) {
+          const key = piece.color + piece.type;
+          sqDiv.insertAdjacentHTML('beforeend', PIECE_SVGS[key]);
+        }
+
+        if (lastMove && lastMove.to === sqName) {
+          const analysis = !state.exploreMode && state.currentPly > 0 ? state.analyses[state.currentPly] : null;
+          const meta = analysis ? CLASS_META[analysis.cls] : null;
+          const accent = meta ? meta.hex : '#38bdf8';
+          const glyph = meta ? meta.glyph : '•';
+          const badge = document.createElement('div');
+          badge.className = 'absolute top-0.5 right-0.5 z-20 w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-extrabold text-slate-950 shadow-md ring-2 ring-slate-950/70 pointer-events-none';
+          badge.style.backgroundColor = accent;
+          badge.textContent = glyph;
+          sqDiv.appendChild(badge);
+        }
+
+        if (state.legalTargets.includes(sqName)) {
+          const indicator = document.createElement('div');
+          indicator.className = piece ? 'legal-ring absolute' : 'legal-dot absolute';
+          sqDiv.appendChild(indicator);
+        }
+
+        sqDiv.addEventListener('click', () => handleSquareClick(sqName));
+        el.chessboard.appendChild(sqDiv);
+      }
+    }
+
+    renderArrows();
+    renderBoardHud(lastMove);
+  }
+
+  function renderBoardHud(lastMove) {
+    const hud = document.getElementById('boardMoveHud');
+    const moveEl = document.getElementById('boardHudMove');
+    const clsEl = document.getElementById('boardHudClass');
+    if (!hud || !moveEl || !clsEl) return;
+
+    if (!lastMove) {
+      hud.classList.add('hidden');
+      return;
+    }
+
+    hud.classList.remove('hidden');
+    if (state.exploreMode) {
+      moveEl.textContent = `Explore: ${lastMove.san}`;
+      clsEl.textContent = 'Variation';
+      clsEl.style.backgroundColor = 'rgba(56, 189, 248, 0.2)';
+      clsEl.style.color = '#38bdf8';
+      return;
+    }
+
+    const moveNum = Math.floor((state.currentPly - 1) / 2) + 1;
+    const prefix = lastMove.color === 'w' ? `${moveNum}.` : `${moveNum}...`;
+    moveEl.textContent = `${prefix} ${lastMove.san}`;
+
+    const analysis = state.analyses[state.currentPly];
+    const meta = analysis ? CLASS_META[analysis.cls] : null;
+    if (meta) {
+      clsEl.textContent = `${meta.glyph} ${meta.label}`;
+      clsEl.style.backgroundColor = `${meta.hex}28`;
+      clsEl.style.color = meta.hex;
+      hud.style.borderColor = `${meta.hex}66`;
+    } else {
+      clsEl.textContent = 'Analyzing';
+      clsEl.style.backgroundColor = 'rgba(148, 163, 184, 0.2)';
+      clsEl.style.color = '#cbd5e1';
+      hud.style.borderColor = 'rgba(100, 116, 139, 0.5)';
+    }
+  }
+
+  function handleSquareClick(sqName) {
+    stopAutoPlay();
+    const chess = getCurrentChess();
+
+    if (state.selectedSquare) {
+      if (state.legalTargets.includes(sqName)) {
+        if (!state.exploreMode) {
+          state.exploreChess = new Chess(state.fens[state.currentPly]);
+          state.exploreMode = true;
+        }
+        const mv = state.exploreChess.move({ from: state.selectedSquare, to: sqName, promotion: 'q' });
+        state.selectedSquare = null;
+        state.legalTargets = [];
+        if (mv) {
+          if (state.exploreChess.in_check()) playSound('check');
+          else if (mv.captured) playSound('capture');
+          else playSound('move');
+        }
+        renderAll();
+        return;
+      }
+    }
+
+    const piece = chess.get(sqName);
+    if (piece && piece.color === chess.turn()) {
+      if (state.selectedSquare === sqName) {
+        state.selectedSquare = null;
+        state.legalTargets = [];
+      } else {
+        state.selectedSquare = sqName;
+        state.legalTargets = chess.moves({ square: sqName, verbose: true }).map(m => m.to);
+      }
+    } else {
+      state.selectedSquare = null;
+      state.legalTargets = [];
+    }
+    renderBoard();
+  }
+
+  function renderMoveStrip() {
+    el.moveStrip.innerHTML = '';
+    const startBtn = document.createElement('button');
+    startBtn.textContent = 'Start';
+    startBtn.className = state.currentPly === 0 && !state.exploreMode
+      ? 'px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20 transition'
+      : 'px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 bg-[#18202a] border border-slate-700/70 text-slate-400 hover:text-white transition';
+    startBtn.addEventListener('click', () => goToPly(0));
+    el.moveStrip.appendChild(startBtn);
+
+    state.moves.forEach((m, i) => {
+      const ply = i + 1;
+      const moveNum = Math.floor(i / 2) + 1;
+      const numHtml = i % 2 === 0 ? `<span class="text-[10px] font-medium ${!state.exploreMode && state.currentPly === ply ? 'text-emerald-950/75' : 'text-slate-500'} mr-0.5">${moveNum}.</span>` : '';
+      const analysis = state.analyses[ply];
+      const meta = analysis ? CLASS_META[analysis.cls] : null;
+      const isActive = !state.exploreMode && state.currentPly === ply;
+      const showGlyph = meta && ['blunder', 'mistake', 'inaccuracy', 'brilliant', 'great'].includes(analysis.cls);
+
+      const btn = document.createElement('button');
+      btn.className = isActive
+        ? 'px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 flex items-center gap-1 bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20 transition'
+        : 'px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 flex items-center gap-1 bg-[#18202a] border border-slate-700/70 text-slate-200 hover:bg-slate-800 transition';
+
+      const glyphBadge = showGlyph
+        ? `<span class="inline-flex items-center justify-center px-1 py-0.5 rounded-full text-[9px] font-extrabold leading-none" style="background:${isActive ? 'rgba(15,23,42,0.16)' : meta.hex + '22'}; color:${isActive ? '#0f172a' : meta.hex}">${meta.glyph}</span>`
+        : '';
+
+      btn.innerHTML = `${numHtml}<span class="tracking-tight">${m.san}</span>${glyphBadge}`;
+      btn.addEventListener('click', () => goToPly(ply));
+      el.moveStrip.appendChild(btn);
+
+      if (isActive) {
+        requestAnimationFrame(() => btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }));
+      }
+    });
+  }
+
+  function renderFullMoveGrid() {
+    el.fullMoveGrid.innerHTML = '';
+    for (let i = 0; i < state.moves.length; i += 2) {
+      const moveNum = Math.floor(i / 2) + 1;
+      const wPly = i + 1;
+      const bPly = i + 2;
+      const wMove = state.moves[i];
+      const bMove = state.moves[i + 1];
+
+      const row = document.createElement('div');
+      row.className = 'col-span-2 grid grid-cols-[28px_1fr_1fr] gap-1 items-center';
+
+      const numSpan = document.createElement('span');
+      numSpan.className = 'text-slate-500 font-mono text-[11px]';
+      numSpan.textContent = `${moveNum}.`;
+      row.appendChild(numSpan);
+
+      const makeCell = (mv, ply) => {
+        const btn = document.createElement('button');
+        if (!mv) { btn.disabled = true; return btn; }
+        const analysis = state.analyses[ply];
+        const meta = analysis ? CLASS_META[analysis.cls] : null;
+        const active = !state.exploreMode && state.currentPly === ply;
+        btn.className = `px-2 py-1 rounded text-left font-mono flex items-center justify-between ${active ? 'bg-emerald-600 text-white' : 'bg-slate-800/50 hover:bg-slate-800 text-slate-200'}`;
+        btn.innerHTML = `<span>${mv.san}</span>${meta ? `<span class="text-[10px] font-sans font-bold" style="color:${active ? '#fff' : meta.hex}">${meta.glyph}</span>` : ''}`;
+        btn.addEventListener('click', () => goToPly(ply));
+        return btn;
+      };
+
+      row.appendChild(makeCell(wMove, wPly));
+      row.appendChild(makeCell(bMove, bPly));
+      el.fullMoveGrid.appendChild(row);
+    }
+  }
+
+  function renderCoachCard() {
+    if (state.exploreMode) {
+      el.coachBadgeIcon.textContent = '🔍';
+      el.coachBadgeIcon.className = 'w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/50 flex items-center justify-center text-base font-bold text-sky-300 shrink-0';
+      el.coachMoveTitle.textContent = 'Variation Mode';
+      el.coachClassLabel.textContent = 'Exploring';
+      el.coachClassLabel.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300';
+      el.coachOpeningName.textContent = state.gameMeta?.opening || '';
+      const ev = evaluateBoardStatic(state.exploreChess);
+      el.coachEvalPill.textContent = formatEval(ev);
+      el.coachExplanation.textContent = 'You are playing a custom "what-if" variation on the board. Tap "Back to Game" to return to the reviewed line.';
+      el.btnBackToGame.classList.remove('hidden');
+      el.btnRetryMove.classList.add('hidden');
+      return;
+    }
+
+    el.btnBackToGame.classList.add('hidden');
+
+    if (state.currentPly === 0) {
+      el.coachBadgeIcon.textContent = '♟';
+      el.coachBadgeIcon.className = 'w-9 h-9 rounded-lg bg-slate-700/60 border border-slate-600 flex items-center justify-center text-lg text-slate-200 shrink-0';
+      el.coachMoveTitle.textContent = 'Starting Position';
+      el.coachClassLabel.textContent = 'Ready';
+      el.coachClassLabel.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-700 text-slate-200';
+      el.coachOpeningName.textContent = state.gameMeta?.opening || 'Chess Game';
+      el.coachEvalPill.textContent = '+0.20';
+      el.coachExplanation.textContent = 'Use the playback buttons below or swipe the move strip to step through the game review.';
+      el.btnRetryMove.classList.add('hidden');
+      return;
+    }
+
+    const mv = state.moves[state.currentPly - 1];
+    const moveNum = Math.floor((state.currentPly - 1) / 2) + 1;
+    const moveNotation = `${moveNum}${mv.color === 'w' ? '.' : '...'} ${mv.san}`;
+    const analysis = state.analyses[state.currentPly];
+
+    el.coachMoveTitle.textContent = moveNotation;
+    el.coachOpeningName.textContent = state.gameMeta?.opening || '';
+
+    if (!analysis) {
+      el.coachBadgeIcon.textContent = '…';
+      el.coachClassLabel.textContent = 'Analyzing';
+      el.coachEvalPill.textContent = '...';
+      el.coachExplanation.textContent = 'Evaluating position...';
+      el.btnRetryMove.classList.add('hidden');
+      return;
+    }
+
+    const meta = CLASS_META[analysis.cls];
+    el.coachBadgeIcon.textContent = meta.glyph;
+    el.coachBadgeIcon.className = `w-9 h-9 rounded-lg ${meta.bg} border ${meta.border} flex items-center justify-center text-base font-extrabold ${meta.text} shrink-0`;
+    el.coachClassLabel.textContent = meta.label;
+    el.coachClassLabel.className = `text-[11px] font-semibold px-2 py-0.5 rounded-full ${meta.bg} ${meta.text}`;
+    el.coachEvalPill.textContent = formatEval(analysis.evalAfter);
+    el.coachExplanation.textContent = analysis.explanation;
+
+    if (['inaccuracy', 'mistake', 'blunder'].includes(analysis.cls)) {
+      el.btnRetryMove.classList.remove('hidden');
+    } else {
+      el.btnRetryMove.classList.add('hidden');
+    }
+
+    el.bestArrowBtnText.textContent = state.showBestArrow ? 'Hide Best' : 'Best Move';
+  }
+
+  // ---------- NAVIGATION ----------
+  function goToPly(ply) {
+    state.exploreMode = false;
+    state.exploreChess = null;
+    state.selectedSquare = null;
+    state.legalTargets = [];
+    state.currentPly = Math.max(0, Math.min(state.fens.length - 1, ply));
+
+    if (state.currentPly > 0) {
+      const mv = state.moves[state.currentPly - 1];
+      const analysis = state.analyses[state.currentPly];
+      if (analysis && analysis.cls === 'blunder') playSound('blunder');
+      else if (mv.san.includes('+')) playSound('check');
+      else if (mv.captured) playSound('capture');
+      else playSound('move');
+    }
+
+    renderAll();
+  }
+
+  function stopAutoPlay() {
+    state.isAutoPlaying = false;
+    clearInterval(state.autoPlayTimer);
+    el.iconPlayPause.setAttribute('data-lucide', 'play');
+    lucide.createIcons();
+  }
+
+  function toggleAutoPlay() {
+    if (state.isAutoPlaying) {
+      stopAutoPlay();
+    } else {
+      if (state.currentPly >= state.fens.length - 1) goToPly(0);
+      state.isAutoPlaying = true;
+      el.iconPlayPause.setAttribute('data-lucide', 'pause');
+      lucide.createIcons();
+      state.autoPlayTimer = setInterval(() => {
+        if (state.currentPly >= state.fens.length - 1) {
+          stopAutoPlay();
+        } else {
+          goToPly(state.currentPly + 1);
+        }
+      }, 1100);
+    }
+  }
+
+  // ---------- SUMMARY / REPORT RENDERING ----------
+  function renderSummaryView() {
+    if (!state.gameMeta) return;
+    document.getElementById('sumResultBadge').textContent = state.gameMeta.resultText;
+    document.getElementById('sumTimeControl').textContent = (state.gameMeta.time_class || 'standard').toUpperCase();
+    document.getElementById('sumMatchup').textContent = `${state.gameMeta.white.username} (${state.gameMeta.white.rating}) vs ${state.gameMeta.black.username} (${state.gameMeta.black.rating})`;
+    document.getElementById('sumOpening').textContent = state.gameMeta.opening;
+    document.getElementById('sumWhiteName').textContent = state.gameMeta.white.username;
+    document.getElementById('sumBlackName').textContent = state.gameMeta.black.username;
+    document.getElementById('sumWhiteAcc').textContent = state.whiteAcc !== null ? `${state.whiteAcc}%` : '--%';
+    document.getElementById('sumBlackAcc').textContent = state.blackAcc !== null ? `${state.blackAcc}%` : '--%';
+
+    const svg = el.evalGraphSvg;
+    const W = 360, H = 120;
+    const n = state.evals.length;
+    if (n > 1) {
+      const pts = state.evals.map((cp, i) => {
+        const x = (i / (n - 1)) * W;
+        const pct = cpToWinPct(cp);
+        const y = H - (pct / 100) * H;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      });
+      const areaPts = `0,${H} ${pts.join(' ')} ${W},${H}`;
+      const curX = (state.currentPly / (n - 1)) * W;
+      svg.innerHTML = `
+        <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1" />
+        <polygon points="${areaPts}" fill="rgba(241, 245, 249, 0.22)" />
+        <polyline points="${pts.join(' ')}" fill="none" stroke="#34d399" stroke-width="2" />
+        <line x1="${curX}" y1="0" x2="${curX}" y2="${H}" stroke="#fbbf24" stroke-width="1.5" />
+      `;
+    }
+
+    const order = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
+    const counts = {};
+    order.forEach(k => counts[k] = { w: 0, b: 0 });
+    state.analyses.forEach(a => {
+      if (!a) return;
+      if (a.move.color === 'w') counts[a.cls].w++;
+      else counts[a.cls].b++;
+    });
+
+    el.breakdownTable.innerHTML = order.map(k => {
+      const meta = CLASS_META[k];
+      return `
+        <div class="grid grid-cols-[1fr_44px_44px] items-center py-1 border-b border-slate-800/70 last:border-0">
+          <div class="flex items-center gap-2">
+            <span class="w-6 text-center font-bold" style="color:${meta.hex}">${meta.glyph}</span>
+            <span class="text-slate-200">${meta.label}</span>
+          </div>
+          <span class="text-center font-mono font-semibold text-white">${counts[k].w}</span>
+          <span class="text-center font-mono font-semibold text-slate-300">${counts[k].b}</span>
+        </div>
+      `;
+    }).join('');
+
+    const keyMoments = state.analyses
+      .filter(a => a && ['blunder', 'mistake', 'brilliant', 'great'].includes(a.cls))
+      .sort((a, b) => b.winLoss - a.winLoss)
+      .slice(0, 6);
+
+    if (keyMoments.length === 0) {
+      el.keyMomentsList.innerHTML = `<p class="text-xs text-slate-400">No major mistakes or blunders detected in this game.</p>`;
+    } else {
+      el.keyMomentsList.innerHTML = keyMoments.map(a => {
+        const meta = CLASS_META[a.cls];
+        const moveNum = Math.floor((a.ply - 1) / 2) + 1;
+        const label = `${moveNum}${a.move.color === 'w' ? '.' : '...'} ${a.move.san}`;
+        return `
+          <button data-ply="${a.ply}" class="key-moment-btn w-full text-left p-2.5 rounded-lg bg-[#11161d] hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-2 transition">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-xs" style="color:${meta.hex}">${meta.glyph} ${meta.label}</span>
+                <span class="font-mono text-xs font-semibold text-white">${label}</span>
+              </div>
+              <p class="text-[11px] text-slate-400 truncate mt-0.5">${a.explanation}</p>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 shrink-0"></i>
+          </button>
+        `;
+      }).join('');
+      lucide.createIcons();
+      document.querySelectorAll('.key-moment-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const ply = parseInt(btn.dataset.ply, 10);
+          switchTab('review');
+          goToPly(ply);
+        });
+      });
+    }
+  }
+
+  // ---------- CHESS.COM PUBAPI FETCHER ----------
+  async function fetchChessComGames(username) {
+    let cleanUser = username.trim();
+    const urlMatch = cleanUser.match(/chess\.com\/(?:member|player)\/([^/?#]+)/i);
+    if (urlMatch) cleanUser = urlMatch[1];
+    cleanUser = cleanUser.toLowerCase();
+
+    if (!cleanUser) {
+      showToast('Enter a Chess.com username.');
+      return;
+    }
+
+    el.fetchStatusMsg.className = 'text-xs rounded-lg p-2.5 bg-slate-800 text-slate-300';
+    el.fetchStatusMsg.textContent = `Fetching archives for "${cleanUser}"...`;
+    el.fetchStatusMsg.classList.remove('hidden');
+    el.fetchedGamesList.innerHTML = '';
+
+    try {
+      const archRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(cleanUser)}/games/archives`);
+      if (!archRes.ok) {
+        throw new Error(archRes.status === 404 ? `Player "${cleanUser}" not found on Chess.com.` : `Chess.com API error (${archRes.status}).`);
+      }
+      const archData = await archRes.json();
+      if (!archData.archives || archData.archives.length === 0) {
+        throw new Error(`No archived games found for "${cleanUser}".`);
+      }
+
+      let validGames = [];
+      const archivesToCheck = archData.archives.slice(-3).reverse();
+      for (const archUrl of archivesToCheck) {
+        el.fetchStatusMsg.textContent = `Loading recent games...`;
+        const gamesRes = await fetch(archUrl);
+        if (!gamesRes.ok) continue;
+        const gamesData = await gamesRes.json();
+        const found = (gamesData.games || [])
+          .filter(g => g.pgn && (!g.rules || g.rules === 'chess'))
+          .reverse();
+        validGames = validGames.concat(found);
+        if (validGames.length >= 15) break;
+      }
+      validGames = validGames.slice(0, 15);
+
+      if (validGames.length === 0) {
+        throw new Error('No standard chess PGNs found in recent months.');
+      }
+
+      el.fetchStatusMsg.className = 'text-xs rounded-lg p-2.5 bg-emerald-950/60 border border-emerald-700/40 text-emerald-300';
+      el.fetchStatusMsg.textContent = `Found ${validGames.length} recent games for ${cleanUser}. Tap one to review:`;
+
+      el.fetchedGamesList.innerHTML = validGames.map((g, idx) => {
+        const isWhite = g.white.username.toLowerCase() === cleanUser;
+        const userSide = isWhite ? g.white : g.black;
+        const oppSide = isWhite ? g.black : g.white;
+        const won = userSide.result === 'win';
+        const draw = ['agreed', 'stalemate', 'repetition', 'insufficient', '50move'].includes(userSide.result);
+        const badgeCls = won ? 'bg-emerald-500/20 text-emerald-300' : draw ? 'bg-slate-600/30 text-slate-300' : 'bg-rose-500/20 text-rose-300';
+        const badgeTxt = won ? 'WIN' : draw ? 'DRAW' : 'LOSS';
+        const dateStr = g.end_time ? new Date(g.end_time * 1000).toLocaleDateString() : '';
+
+        return `
+          <button data-idx="${idx}" class="fetched-game-btn w-full text-left p-2.5 rounded-lg bg-[#11161d] hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-2 transition">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeCls}">${badgeTxt}</span>
+                <span class="text-xs font-semibold text-white truncate">vs ${oppSide.username} (${oppSide.rating})</span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                <span class="capitalize">${g.time_class}</span>
+                <span>•</span>
+                <span>${isWhite ? 'White' : 'Black'}</span>
+                <span>•</span>
+                <span>${dateStr}</span>
+              </div>
+            </div>
+            <i data-lucide="play-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+          </button>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+      document.querySelectorAll('.fetched-game-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const g = validGames[parseInt(btn.dataset.idx, 10)];
+          loadGameFromObject({
+            white: g.white,
+            black: g.black,
+            time_class: g.time_class,
+            accuracies: g.accuracies || null,
+            resultText: `${g.white.result} vs ${g.black.result}`,
+            pgn: g.pgn,
+            focusUser: cleanUser
+          });
+        });
+      });
+
+    } catch (err) {
+      el.fetchStatusMsg.className = 'text-xs rounded-lg p-2.5 bg-rose-950/60 border border-rose-700/40 text-rose-300 leading-relaxed';
+      const isNetworkErr = err instanceof TypeError || /failed to fetch|network/i.test(err.message || '');
+      el.fetchStatusMsg.textContent = isNetworkErr
+        ? 'Network request to api.chess.com was blocked by this preview environment or network. You can paste any Chess.com PGN directly below to review it.'
+        : (err.message || 'Unable to fetch Chess.com games.');
+    }
+  }
+
+  function renderSampleGamesList() {
+    el.sampleGamesList.innerHTML = SAMPLE_GAMES.map((g, idx) => `
+      <button data-sample="${idx}" class="sample-game-btn w-full text-left p-2.5 rounded-lg bg-[#11161d] hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-2 transition">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-white truncate">${g.title}</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${g.white.username} (${g.white.rating}) vs ${g.black.username} (${g.black.rating})</div>
+        </div>
+        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 shrink-0"></i>
+      </button>
+    `).join('');
+
+    document.querySelectorAll('.sample-game-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        loadGameFromObject(SAMPLE_GAMES[parseInt(btn.dataset.sample, 10)]);
+      });
+    });
+  }
+
+  // ---------- EVENT LISTENERS ----------
+  el.tabReview.addEventListener('click', () => switchTab('review'));
+  el.tabSummary.addEventListener('click', () => switchTab('summary'));
+  el.tabImport.addEventListener('click', () => switchTab('import'));
+  document.getElementById('btnQuickImport').addEventListener('click', () => switchTab('import'));
+
+  document.getElementById('btnFirst').addEventListener('click', () => { stopAutoPlay(); goToPly(0); });
+  document.getElementById('btnPrev').addEventListener('click', () => { stopAutoPlay(); goToPly(state.currentPly - 1); });
+  document.getElementById('btnNext').addEventListener('click', () => { stopAutoPlay(); goToPly(state.currentPly + 1); });
+  document.getElementById('btnLast').addEventListener('click', () => { stopAutoPlay(); goToPly(state.fens.length - 1); });
+  el.btnPlayPause.addEventListener('click', toggleAutoPlay);
+
+  document.getElementById('btnFlipBoard').addEventListener('click', () => {
+    state.flipped = !state.flipped;
+    renderAll();
+  });
+
+  el.btnToggleBestArrow.addEventListener('click', () => {
+    state.showBestArrow = !state.showBestArrow;
+    renderArrows();
+    renderCoachCard();
+  });
+
+  el.btnBackToGame.addEventListener('click', () => {
+    goToPly(state.currentPly);
+  });
+
+  el.btnRetryMove.addEventListener('click', () => {
+    if (state.currentPly <= 0) return;
+    goToPly(state.currentPly - 1);
+    showToast('Try finding a better move on the board!');
+  });
+
+  document.getElementById('btnToggleMoveGrid').addEventListener('click', () => {
+    el.fullMoveGridPanel.classList.toggle('hidden');
+  });
+
+  document.getElementById('btnSoundToggle').addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    document.getElementById('iconSound').setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+    lucide.createIcons();
+    showToast(soundEnabled ? 'Sound on' : 'Sound muted');
+  });
+
+  el.evalGraphSvg.addEventListener('click', (e) => {
+    const rect = el.evalGraphSvg.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const targetPly = Math.round(ratio * (state.evals.length - 1));
+    switchTab('review');
+    goToPly(targetPly);
+  });
+
+  document.getElementById('chessComForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    fetchChessComGames(document.getElementById('usernameInput').value);
+  });
+
+  document.querySelectorAll('.quick-user-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.getElementById('usernameInput').value = btn.dataset.user;
+      fetchChessComGames(btn.dataset.user);
+    });
+  });
+
+  document.getElementById('btnLoadPgn').addEventListener('click', () => {
+    const raw = document.getElementById('pgnInput').value.trim();
+    const errEl = document.getElementById('pgnErrorMsg');
+    errEl.textContent = '';
+    if (!raw) {
+      errEl.textContent = 'Please paste a PGN first.';
+      return;
+    }
+    const testParser = new Chess();
+    if (!testParser.load_pgn(raw)) {
+      errEl.textContent = testParser._lastPgnError || 'Invalid PGN format.';
+      return;
+    }
+    loadGameFromObject({ pgn: raw, title: 'Imported PGN' });
+  });
+
+  // Keyboard support
+  document.addEventListener('keydown', (e) => {
+    if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+    if (e.key === 'ArrowLeft') { stopAutoPlay(); goToPly(state.currentPly - 1); }
+    else if (e.key === 'ArrowRight') { stopAutoPlay(); goToPly(state.currentPly + 1); }
+    else if (e.key === 'Home') { stopAutoPlay(); goToPly(0); }
+    else if (e.key === 'End') { stopAutoPlay(); goToPly(state.fens.length - 1); }
+    else if (e.key === 'f') { state.flipped = !state.flipped; renderAll(); }
+  });
+
+  // ---------- INIT ----------
+  renderSampleGamesList();
+  loadGameFromObject(SAMPLE_GAMES[0]);
+  lucide.createIcons();
+})();
+</script>
+</body>
+</html>
