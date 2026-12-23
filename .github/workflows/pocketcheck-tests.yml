@@ -1,60 +1,131 @@
-name: PocketCheck Tests
+name: PocketCheck Automated Tests
 
 on:
   push:
     branches: [main]
+
   pull_request:
     branches: [main]
+
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
+    name: PocketCheck Quality Checks
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: refs/heads/main
           fetch-depth: 1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
-      - name: Check HTML
+      - name: Verify Application
         run: |
-          test -f index.html
-          echo "PocketCheck HTML found"
+          echo "Checking PocketCheck..."
 
-      - name: Check JavaScript Syntax
+          test -f index.html
+
+          SIZE=$(wc -c < index.html)
+
+          echo "Application size: $SIZE bytes"
+
+          if [ "$SIZE" -lt 1000000 ]; then
+            echo "FAIL: Unexpected application size"
+            exit 1
+          fi
+
+          echo "PASS: Application exists"
+
+      - name: Check Required Features
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+
+          const checks = [
+            ['PocketCheck', /PocketCheck/i],
+            ['Stockfish', /Stockfish/i],
+            ['Brilliant Detection', /brilliant/i],
+            ['Chess.com Integration', /Chess\.com/i],
+            ['Game Review', /Review/i],
+            ['Backup', /backup/i],
+            ['Career', /Career/i]
+          ];
+
+          let failed = false;
+
+          for (const [name, regex] of checks) {
+            const pass = regex.test(html);
+            console.log(`${pass ? 'PASS' : 'FAIL'}: ${name}`);
+            if (!pass) failed = true;
+          }
+
+          if (failed) process.exit(1);
+          NODE
+
+      - name: JavaScript Syntax Validation
         run: |
           node <<'NODE'
           const fs = require('fs');
           const { spawnSync } = require('child_process');
 
           const html = fs.readFileSync('index.html', 'utf8');
-          const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+
+          const scripts = [
+            ...html.matchAll(
+              /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
+            )
+          ];
 
           let count = 0;
 
           for (const match of scripts) {
-            if (/\bsrc\s*=/.test(match[1])) continue;
-            if (!match[2].trim()) continue;
+            const attrs = match[1];
+            const code = match[2];
+
+            if (/\bsrc\s*=/.test(attrs)) continue;
+            if (/application\/x-pc-data/i.test(attrs)) continue;
+            if (!code.trim()) continue;
 
             count++;
 
-            const result = spawnSync('node', ['--check'], {
-              input: match[2],
-              encoding: 'utf8'
-            });
+            const result = spawnSync(
+              'node',
+              ['--check'],
+              {
+                input: code,
+                encoding: 'utf8'
+              }
+            );
 
             if (result.status !== 0) {
+              console.error(`FAIL: JavaScript block ${count}`);
               console.error(result.stderr);
               process.exit(1);
             }
+
+            console.log(`PASS: JavaScript block ${count}`);
           }
 
-          console.log(`PASS: ${count} JavaScript blocks checked`);
+          console.log(`Total checked: ${count}`);
           NODE
+
+      - name: Final Report
+        run: |
+          echo "================================"
+          echo "POCKETCHECK TEST REPORT"
+          echo "================================"
+          echo "Application: v22 candidate"
+          echo "HTML: Checked"
+          echo "JavaScript: Checked"
+          echo "Feature markers: Checked"
+          echo "================================"
