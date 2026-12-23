@@ -1,0 +1,81 @@
+name: PocketCheck Browser Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  browser-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run Browser Tests
+        run: |
+          mkdir -p test-results
+
+          cat > browser-test.cjs <<'EOF'
+          const { chromium } = require('playwright');
+
+          (async () => {
+            const browser = await chromium.launch({
+              headless: true
+            });
+
+            const page = await browser.newPage();
+
+            const errors = [];
+
+            page.on('pageerror', error => {
+              errors.push(error.message);
+            });
+
+            await page.goto(
+              'file://' + process.cwd() + '/index.html',
+              { waitUntil: 'load', timeout: 60000 }
+            );
+
+            await page.screenshot({
+              path: 'test-results/pocketcheck.png',
+              fullPage: true
+            });
+
+            console.log('Page title:', await page.title());
+            console.log('Page loaded successfully');
+
+            if (errors.length) {
+              console.error('JavaScript errors:', errors);
+              await browser.close();
+              process.exit(1);
+            }
+
+            console.log('PASS: No uncaught page errors');
+
+            await browser.close();
+          })();
+          EOF
+
+          node browser-test.cjs
+
+      - name: Upload Test Screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketcheck-browser-test
+          path: test-results/
